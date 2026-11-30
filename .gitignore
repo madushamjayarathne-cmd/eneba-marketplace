@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+/bin/
+/server
+/migrate
+/seed
+*.test
+*.out
+coverage.out
+.DS_Store
+frontend/node_modules/
+frontend/dist/
+frontend/playwright-report/
+frontend/test-results/
+coverage/
+.vscode/
