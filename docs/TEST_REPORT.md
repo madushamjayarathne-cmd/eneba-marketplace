@@ -16,7 +16,9 @@ Date: 2026-11-30. Scope: backend unit and integration tests, frontend unit and c
 | --- | --- |
 | `gofmt -l .` | No files listed. |
 | `go vet ./...` | No findings. |
-| `go test -p 1 ./... -count=1 -cover` | All 6 test packages pass. |
+| `set -a; . ../.env; set +a; go test -p 1 ./... -count=1 -v -cover` | 257 PASS, 0 FAIL, 0 SKIP. |
+
+The `.env` file must be loaded so `TEST_DATABASE_URL` points at `eneba_test`. Without it, the database tests skip silently and the httpapi and store packages report 0% coverage.
 
 Per-package statement coverage (`go test -cover`):
 
@@ -29,7 +31,7 @@ Per-package statement coverage (`go test -cover`):
 | `internal/service` | 93.2% |
 | `internal/store` | 44.6% |
 
-Race detector: `go test -race -p 1 ./internal/store/... ./internal/httpapi/... -count=1` passed (both packages `ok`, no data race reported).
+Race detector: `go test -race -p 1 ./internal/store/... ./internal/httpapi/... ./internal/platform/... -count=1` with `.env` loaded: 113 PASS, no data race reported.
 
 ### Frontend (run from `frontend/`)
 
@@ -48,9 +50,9 @@ Frontend V8 coverage (`src/**/*.{ts,tsx}`, excluding tests and `main.tsx`), from
 
 ### End-to-end journey
 
-`e2e/purchase-journey.spec.ts` runs against the test database only (`TEST_DATABASE_URL`, enforced by a `*_test` name guard in [playwright.config.ts](../frontend/playwright.config.ts)). Steps: register, log in, search "Ember Tides", open the product, add an offer to the cart, check out with the simulated approved payment, receive a digital key, and see the order in order history. Result: 1 passed (about 2.4 s). The run did not reset the database first; it reused the existing `eneba_test` data.
+`e2e/purchase-journey.spec.ts` runs against the test database only (`TEST_DATABASE_URL`, enforced by a `*_test` name guard in [playwright.config.ts](../frontend/playwright.config.ts)). Steps: register, log in, search "Ember Tides", open the product, add an offer to the cart, check out with the simulated approved payment, receive a digital key, and see the order in order history. Result: 1 passed (3.8 s). Playwright runs `migrate reset`, `up`, `seed` and then starts the servers, so each run begins from a fresh `eneba_test` database. The reset refuses any database name not ending in `_test`.
 
-Backend total statement coverage across all packages: 56.4%.
+Seed idempotence was checked on `eneba_test`: after two `seed` runs the counts were 276 keys, 83 offers, 28 products and 4 blocks, unchanged from before.
 
 ## Test scenarios
 
@@ -72,7 +74,7 @@ Backend total statement coverage across all packages: 56.4%.
 ## Coverage gaps and limitations
 
 - Frontend page-level coverage is still partial. Checkout loading/success/error, register, account settings, and protected-route redirects have no component tests yet.
-- The E2E test writes real rows and consumes seeded stock in `eneba_test`. Repeated runs eventually exhaust stock, so reset `eneba_test` before a fresh run. A dedicated E2E database or a reset script would be cleaner.
+- The E2E test writes real rows in `eneba_test`. The Playwright setup resets the database before each run.
 - Integration tests and E2E share `eneba_test`. Seeded keys depend on whichever key ran first. Running the E2E suite after integration tests requires the same test key, which the config now enforces.
 - Seed tests are pure-function only. The rerun behaviour of `seed.Run` is covered indirectly through the integration setup, not by a dedicated test. `internal/seed` coverage is 13.2%.
 - Seed product and banner images are external `placehold.co` URLs. The repository contains no product or banner image files, and the app depends on a third-party host to render them. Re-seeding refreshes product `image_url` on conflict and rebuilds banner rows.
@@ -82,5 +84,5 @@ Backend total statement coverage across all packages: 56.4%.
 ## Next steps
 
 - Add RTL tests for checkout states, cart quantities, and protected-route redirects.
-- Decide whether E2E should get its own database, or whether reset-before-run becomes a script.
+- Render Blueprint validation (`render blueprints validate`) and a live deployment smoke test are pending. They need the user's Render workspace.
 - Keep the test-key note in `.env.example` consistent with the E2E config.

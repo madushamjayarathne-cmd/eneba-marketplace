@@ -69,9 +69,14 @@ Each entry records a decision actually taken, its status, and the source. Entrie
 | D63 | 2026-11-30 | E2E runs the API with the fixed test key from `testutil.TestKey()`, not the `.env` `KEY_ENCRYPTION_KEY`. Integration setup seeds `eneba_test` with that key and seeding is idempotent, so mixing keys made `VerifyKeyCipher` fail at startup. The Vite E2E server passes `--bypass-lock` so it starts while the developer's own dev server holds the project lock. Its ports are 8081 and 5174. The E2E database must be a `*_test` database, enforced in config. | accepted | `frontend/playwright.config.ts`; `backend/internal/testutil/testdb.go` (`TestKey`, `setup`); `backend/internal/store/orders.go` (`VerifyKeyCipher`) |
 | D64 | 2026-11-30 | Frontend tests cover pure validation with table tests (`validateRegistration`) and one page-level RTL test for the mismatch path (`RegisterPage`). The mutation is mocked at the `useRegister` hook. Page-level coverage for checkout, cart and protected routes is still missing, and frontend statement coverage is 27.9%. | accepted | `frontend/src/lib/validateRegistration.test.ts`; `frontend/src/pages/RegisterPage.test.tsx` |
 
-| D65 | 2026-12-01 | Product and banner images are external `placehold.co` URLs written by the seed (`placeholderURL` in `backend/internal/seed/seed.go`). No image files are committed. Product `image_url` is refreshed on conflict, and banners are rebuilt on each seed. The app needs network access to render them. | accepted | Shortcut for the one-day deadline. Local assets are an open item. |
-| D66 | 2026-12-01 | E2E tests select the cart link with `exact: true`. "Cart, 1 item" is a substring of "Go to cart, 1 item", so the default match was ambiguous. This is a test-side fix. The app behaviour was correct. | accepted | Found by the Playwright run against `eneba_test` |
-| D67 | 2026-12-01 | Frontend RTL tests cover the cart, product, and order detail pages. Checkout, register and account pages are still untested, so frontend coverage is 41% statements. Coverage is reported as-is. | accepted | Deadline trade-off; see `docs/TEST_REPORT.md` |
+| D65 | 2026-11-30 | Product and banner images are external `placehold.co` URLs written by the seed (`placeholderURL` in `backend/internal/seed/seed.go`). No image files are committed. Product `image_url` is refreshed on conflict, and banners are rebuilt on each seed. The app needs network access to render them. | accepted | Shortcut for the one-day deadline. Local assets are an open item. |
+| D66 | 2026-11-30 | E2E tests select the cart link with `exact: true`. "Cart, 1 item" is a substring of "Go to cart, 1 item", so the default match was ambiguous. This is a test-side fix. The app behaviour was correct. | accepted | Found by the Playwright run against `eneba_test` |
+| D67 | 2026-11-30 | Frontend RTL tests cover the cart, product, and order detail pages. Checkout, register and account pages are still untested, so frontend coverage is 41% statements. Coverage is reported as-is. | accepted | Deadline trade-off; see `docs/TEST_REPORT.md` |
+| D68 | 2026-11-30 | Render runs `migrate up`, then `seed`, then the server, in the API container's `dockerCommand`. Free web services have no `preDeployCommand`. Without the seed step, a new Render database would have no catalog or keys. Seeding is idempotent: two runs on `eneba_test` left 276 keys, 83 offers, 28 products and 4 blocks unchanged. Free-tier shell access was not checked, so a manual seed is not assumed. | accepted | `render.yaml` (`eneba-api` `dockerCommand`); `backend/Dockerfile` (copies `server`, `migrate`, `seed`); `backend/internal/seed/seed.go` (`Run`) |
+| D69 | 2026-11-30 | nginx reads `PORT`, `BACKEND_URL` and `BACKEND_HOST` at container start and listens on `${PORT}`. The resolver is written by `10-resolver.sh`, and the upstreams are variables, so nginx starts before the API. `proxy_ssl_server_name on` sends SNI to an `https://` upstream. Upstream certificate verification is not enabled, which is a known limitation. The CSRF Origin rewrite is unchanged. | accepted | `frontend/nginx.conf.template`; `frontend/docker/10-resolver.sh`; `frontend/Dockerfile` |
+| D70 | 2026-11-30 | The `migrate reset` command drops and recreates the `public` schema, but only after confirming the database name ends in `_test`. Playwright runs it before each E2E run, so repeated runs do not exhaust seeded stock. The guard is in code, not only in documentation. | accepted | `backend/cmd/migrate/main.go` (`resetTestDatabase`); `frontend/playwright.config.ts` (webServer command) |
+| D71 | 2026-11-30 | The Go module path is `github.com/madushamjayarathne-cmd/eneba-marketplace`, matching the GitHub remote. The earlier path used a different account. The rename covers `go.mod` and every internal import. The historical AI transcript keeps the old string, because it is an unedited record. | accepted | `backend/go.mod`; `backend/cmd/server/main.go` |
+| D72 | 2026-11-30 | The phase-1 and phase-2 AI logs were removed as duplicates of the complete session export, which is kept as `docs/ai-logs/phase-3-session-export.md`. The header of that file was corrected to describe the whole session. README references were updated. | accepted | `docs/ai-logs/`; `README.md` (AI conversation log export) |
 
 ## Verified facts
 
@@ -107,15 +112,17 @@ Each entry records a decision actually taken, its status, and the source. Entrie
 
 ## Open items
 
-- Render account and GitHub push access are needed before the Phase 0 deploy spike.
-- Whether Render's PostgreSQL offers `pg_trgm` (D7).
-- Render free PostgreSQL lifetime and limits. Check the current policy before the Phase 0 spike.
+- Render: the Blueprint is not created and nothing is deployed. `render blueprints validate` is pending because it needs a Render workspace (D68 to D70, README "Render deployment").
+- Render free PostgreSQL expires after 30 days. Free web services sleep when idle. Check the current Render policy before relying on either.
+- Whether Render's PostgreSQL offers `pg_trgm` (D7). Not verified on Render.
+- `KEY_ENCRYPTION_KEY` for Render: the user must keep a copy. It must never change for the life of a database (D53). Rotation and secret storage are not decided.
 - Whether Eneba accepts redacted AI logs (D31). The committed exports are redacted, and the unredacted copy is kept outside the repository.
-- Search threshold (D24) is only checked against the typo cases in the tests. More typo cases are needed before relying on it.
-- Docker Compose runs PostgreSQL only (D54). `docker build` for the API and the frontend is not verified, and no container runs the API.
-- Each phase export is a full snapshot. The final submission export is still to be made at the end of the project.
-- Phase 2: the `Secure` cookie flag has not been tested in production mode. It is set only when `APP_ENV=production`.
-- Phase 2: the defaults in D32 to D40 are awaiting the user's confirmation.
-- Frontend: copy the design references into the repository (for example `docs/design-references/`). They are still unread, because macOS blocks `~/Downloads` (D50).
+- Search threshold (D24) is checked only against the typo cases in the tests.
+- Product and banner images are external `placehold.co` URLs (D65). Local assets are not committed.
+- Upstream TLS certificate verification is off in nginx (D69).
+- Frontend: the design references are not copied into the repository (for example `docs/design-references/`). They were unread because macOS blocks `~/Downloads` (D50).
 - Operations: the startup key check decrypts one row, so a database that mixes keys can still pass (D53).
-- Deployment: the `KEY_ENCRYPTION_KEY` plan for Render (key storage and rotation) is not decided.
+- The defaults in D32 to D40 were recorded for the user's review. Their confirmation is not recorded here.
+- Frontend coverage is 41% statements. Checkout, register and account pages have no automated tests (D67).
+- Each phase export is a snapshot. The final submission export is still to be made at the end of the project.
+- The `Secure` cookie flag is set only when `APP_ENV=production`, and it has not been tested in production mode.

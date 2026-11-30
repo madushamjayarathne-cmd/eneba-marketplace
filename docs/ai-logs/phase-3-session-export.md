@@ -1,4 +1,4 @@
-# AI conversation log: Phase 3 (frontend)
+# AI conversation log: full session (frontend, backend, deployment)
 
 Generated 2026-11-29 23:48:50Z from `events.jsonl` by `scripts/export_ai_log.py`.
 
