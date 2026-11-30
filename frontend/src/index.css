@@ -1,0 +1,39 @@
+@import "tailwindcss";
+
+/* Design tokens. Purple surfaces, yellow primary actions, white product cards. */
+@theme {
+  --color-brand-950: #1a0533;
+  --color-brand-900: #26094a;
+  --color-brand-800: #3a1170;
+  --color-brand-700: #4d1d8c;
+  --color-brand-300: #c9adff;
+  --color-brand-100: #f1e9ff;
+  --color-ink: #1d1030;
+  --color-muted: #5a4f6e;
+  --color-accent-400: #facc15;
+  --color-accent-300: #fde047;
+  --color-danger-600: #b42318;
+  --color-danger-50: #fef3f2;
+  --color-success-700: #05603a;
+  --color-success-50: #ecfdf3;
+}
+
+@layer base {
+  body {
+    @apply bg-brand-950 font-sans text-white antialiased;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-accent-300);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
