@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/madushajempower/eneba-marketplace/internal/service"
+	"github.com/madushamjayarathne-cmd/eneba-marketplace/internal/service"
 	"gorm.io/gorm"
 )
 

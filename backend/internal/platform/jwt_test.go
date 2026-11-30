@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/madushajempower/eneba-marketplace/internal/platform"
+	"github.com/madushamjayarathne-cmd/eneba-marketplace/internal/platform"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

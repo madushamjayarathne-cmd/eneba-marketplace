@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/madushajempower/eneba-marketplace/internal/platform"
+	"github.com/madushamjayarathne-cmd/eneba-marketplace/internal/platform"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )

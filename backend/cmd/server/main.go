@@ -10,11 +10,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/madushajempower/eneba-marketplace/internal/config"
-	"github.com/madushajempower/eneba-marketplace/internal/httpapi"
-	"github.com/madushajempower/eneba-marketplace/internal/platform"
-	"github.com/madushajempower/eneba-marketplace/internal/service"
-	"github.com/madushajempower/eneba-marketplace/internal/store"
+	"github.com/madushamjayarathne-cmd/eneba-marketplace/internal/config"
+	"github.com/madushamjayarathne-cmd/eneba-marketplace/internal/httpapi"
+	"github.com/madushamjayarathne-cmd/eneba-marketplace/internal/platform"
+	"github.com/madushamjayarathne-cmd/eneba-marketplace/internal/service"
+	"github.com/madushamjayarathne-cmd/eneba-marketplace/internal/store"
 )
 
 const (

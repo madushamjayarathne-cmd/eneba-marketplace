@@ -5,7 +5,7 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/madushajempower/eneba-marketplace/internal/service"
+	"github.com/madushamjayarathne-cmd/eneba-marketplace/internal/service"
 	"gorm.io/gorm"
 )
 

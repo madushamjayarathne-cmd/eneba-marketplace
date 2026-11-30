@@ -3,17 +3,20 @@ package main
 import (
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"strconv"
+	"strings"
 
-	"github.com/madushajempower/eneba-marketplace/internal/config"
-	"github.com/madushajempower/eneba-marketplace/internal/platform"
-	"github.com/madushajempower/eneba-marketplace/migrations"
+	"github.com/madushamjayarathne-cmd/eneba-marketplace/internal/config"
+	"github.com/madushamjayarathne-cmd/eneba-marketplace/internal/platform"
+	"github.com/madushamjayarathne-cmd/eneba-marketplace/migrations"
 )
 
 const usage = `usage:
   migrate up
   migrate down [steps]   (default 1)
+  migrate reset         (test databases only)
   migrate version`
 
 func main() {
@@ -51,11 +54,40 @@ func run(args []string) error {
 			return err
 		}
 		return printVersion(cfg.DatabaseURL)
+	case "reset":
+		return resetTestDatabase(cfg.DatabaseURL)
 	case "version":
 		return printVersion(cfg.DatabaseURL)
 	default:
 		return fmt.Errorf("%s", usage)
 	}
+}
+
+// resetTestDatabase drops every table in the public schema. It refuses any database whose name
+// does not end in _test, so development and production data cannot be wiped by this command.
+func resetTestDatabase(databaseURL string) error {
+	u, err := url.Parse(databaseURL)
+	if err != nil {
+		return fmt.Errorf("parse database url: %w", err)
+	}
+	name := strings.TrimPrefix(u.Path, "/")
+	if !strings.HasSuffix(name, "_test") {
+		return fmt.Errorf("refusing to reset database %q: name must end in _test", name)
+	}
+	db, err := platform.OpenDB(databaseURL)
+	if err != nil {
+		return err
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		return err
+	}
+	defer sqlDB.Close()
+	if _, err := sqlDB.Exec("DROP SCHEMA public CASCADE; CREATE SCHEMA public;"); err != nil {
+		return fmt.Errorf("reset schema: %w", err)
+	}
+	fmt.Printf("reset database %s\n", name)
+	return nil
 }
 
 func printVersion(databaseURL string) error {

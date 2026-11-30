@@ -5,7 +5,7 @@ package store
 import (
 	"strings"
 
-	"github.com/madushajempower/eneba-marketplace/internal/service"
+	"github.com/madushamjayarathne-cmd/eneba-marketplace/internal/service"
 )
 
 // pricedCTE aggregates active offers per product. A product without active offers is invisible to buyers.

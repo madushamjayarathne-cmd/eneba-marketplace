@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/madushajempower/eneba-marketplace/internal/service"
+	"github.com/madushamjayarathne-cmd/eneba-marketplace/internal/service"
 )
 
 type orderItemDTO struct {

@@ -1,4 +1,4 @@
-module github.com/madushajempower/eneba-marketplace
+module github.com/madushamjayarathne-cmd/eneba-marketplace
 
 go 1.27.4
 

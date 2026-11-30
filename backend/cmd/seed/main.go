@@ -6,9 +6,9 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/madushajempower/eneba-marketplace/internal/config"
-	"github.com/madushajempower/eneba-marketplace/internal/platform"
-	"github.com/madushajempower/eneba-marketplace/internal/seed"
+	"github.com/madushamjayarathne-cmd/eneba-marketplace/internal/config"
+	"github.com/madushamjayarathne-cmd/eneba-marketplace/internal/platform"
+	"github.com/madushamjayarathne-cmd/eneba-marketplace/internal/seed"
 )
 
 func main() {

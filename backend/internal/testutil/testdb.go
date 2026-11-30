@@ -8,9 +8,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/madushajempower/eneba-marketplace/internal/platform"
-	"github.com/madushajempower/eneba-marketplace/internal/seed"
-	"github.com/madushajempower/eneba-marketplace/migrations"
+	"github.com/madushamjayarathne-cmd/eneba-marketplace/internal/platform"
+	"github.com/madushamjayarathne-cmd/eneba-marketplace/internal/seed"
+	"github.com/madushamjayarathne-cmd/eneba-marketplace/migrations"
 	"gorm.io/gorm"
 )
 

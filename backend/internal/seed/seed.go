@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/madushajempower/eneba-marketplace/internal/platform"
+	"github.com/madushamjayarathne-cmd/eneba-marketplace/internal/platform"
 	"gorm.io/gorm"
 )
 

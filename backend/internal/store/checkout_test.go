@@ -6,10 +6,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/madushajempower/eneba-marketplace/internal/platform"
-	"github.com/madushajempower/eneba-marketplace/internal/service"
-	"github.com/madushajempower/eneba-marketplace/internal/store"
-	"github.com/madushajempower/eneba-marketplace/internal/testutil"
+	"github.com/madushamjayarathne-cmd/eneba-marketplace/internal/platform"
+	"github.com/madushamjayarathne-cmd/eneba-marketplace/internal/service"
+	"github.com/madushamjayarathne-cmd/eneba-marketplace/internal/store"
+	"github.com/madushamjayarathne-cmd/eneba-marketplace/internal/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
