@@ -46,7 +46,7 @@ export default defineConfig({
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
     {
-      command: 'go run ./cmd/migrate up && go run ./cmd/seed && go run ./cmd/server',
+      command: 'go run ./cmd/migrate reset && go run ./cmd/migrate up && go run ./cmd/seed && go run ./cmd/server',
       cwd: '../backend',
       url: `http://localhost:${API_PORT}/healthz`,
       env: apiEnv,

@@ -1,0 +1,46 @@
+# Render Blueprint. Deployment is pending: this file has not been applied to a Render account.
+# Free Postgres databases expire after 30 days. Secrets marked sync: false must be entered in the Render dashboard.
+services:
+  - type: web
+    name: eneba-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    # Migrations and seeding run before the server starts, because free instances do not support preDeployCommand.
+    # Seeding is idempotent (verified: a second run leaves row counts unchanged).
+    dockerCommand: sh -c "./migrate up && ./seed && exec ./server"
+    healthCheckPath: /healthz
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: eneba-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: KEY_ENCRYPTION_KEY
+        sync: false
+
+  - type: web
+    name: eneba-web
+    runtime: docker
+    plan: free
+    dockerfilePath: ./frontend/Dockerfile
+    dockerContext: ./frontend
+    healthCheckPath: /
+    envVars:
+      # BACKEND_URL must include the scheme, for example https://eneba-api.onrender.com. Blueprints cannot prefix a scheme,
+      # so it is entered in the dashboard. BACKEND_HOST is read from eneba-api so the Host header always matches.
+      - key: BACKEND_URL
+        sync: false
+      - key: BACKEND_HOST
+        fromService:
+          type: web
+          name: eneba-api
+          property: host
+
+databases:
+  - name: eneba-db
+    plan: free
