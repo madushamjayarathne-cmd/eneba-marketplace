@@ -7,9 +7,6 @@ services:
     plan: free
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
-    # Migrations and seeding run before the server starts, because free instances do not support preDeployCommand.
-    # Seeding is idempotent (verified: a second run leaves row counts unchanged).
-    dockerCommand: sh -c "./migrate up && ./seed && exec ./server"
     healthCheckPath: /healthz
     envVars:
       - key: APP_ENV
