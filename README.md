@@ -1,234 +1,496 @@
-# Eneba marketplace
+# Eneba Marketplace
 
-A digital-goods marketplace built as a modular monolith. A Go API (Gin, GORM, PostgreSQL) serves the REST endpoints under `/api/v1`. A React SPA (Vite, TypeScript, Tailwind CSS) is served by nginx, which proxies `/api` to the API. All products, sellers, and homepage content are fictional and come from seed data. This is an unofficial portfolio demo, and it uses sandbox payments only.
+A full-stack digital goods marketplace developed for the **Eneba Internship Assignment 2027**. The application is an unofficial, Eneba-inspired demonstration of browsing, comparing and purchasing digital products using simulated payments.
 
-Architecture: [docs/DECISIONS.md](docs/DECISIONS.md) records the decisions. [docs/TEST_REPORT.md](docs/TEST_REPORT.md) records the test results.
+**[Live application](https://eneba-web-aj1s.onrender.com)** · [Source code](https://github.com/madushamjayarathne-cmd/eneba-marketplace) · [Engineering decisions](docs/DECISIONS.md) · [Test report](docs/TEST_REPORT.md) · [AI conversation logs](docs/ai-logs/)
 
-## Prerequisites
+> The application is deployed on Render's free tier. The initial request after inactivity may be slow because the services need to wake up. All products, sellers, prices and digital keys are fictional demo data. No real payment or digital entitlement is provided. This project is not affiliated with or endorsed by Eneba.
 
-- Go 1.27 or newer
-- Docker with Docker Compose v2 (runs PostgreSQL 17 locally)
-- Node.js and npm for the frontend
+## Contents
+
+- [Features](#features)
+- [Technology stack](#technology-stack)
+- [Architecture](#architecture)
+- [Database design](#database-design)
+- [Local setup](#local-setup)
+- [Environment variables](#environment-variables)
+- [API reference](#api-reference)
+- [Checkout and security](#checkout-and-security)
+- [Testing](#testing)
+- [Render deployment](#render-deployment)
+- [Engineering decisions and lessons](#engineering-decisions-and-lessons)
+- [AI-assisted development](#ai-assisted-development)
+- [Known limitations](#known-limitations)
+
+## Features
+
+| Area | Implementation |
+| --- | --- |
+| Homepage | Database-driven promotional banners, best sellers, daily deals and editor's picks. The frontend renders content returned by the API. |
+| Store | Browse games, gift cards and subscriptions; filter by platform, region, product type and price; sort and paginate results. |
+| Search | Global product-name search with partial matching and PostgreSQL trigram-based typo tolerance. |
+| Product details | Product information, seller ratings, competing offers, prices and stock availability. |
+| Shopping cart | Add and remove offers, adjust quantities and review totals before checkout. |
+| Authentication | Registration, login, logout, protected routes and account settings. |
+| Checkout | Simulated card payment, server-side price calculation, transactional order creation and digital key allocation. |
+| Orders | Order history and access to purchased demo digital keys, restricted to the order owner. |
+| User interface | Responsive React SPA with an Eneba-inspired visual style and reusable components. |
+
+The initial catalog contains 28 fictional products (21 games, four gift cards and three subscriptions), five sellers and four homepage blocks. Inventory varies by offer; Summit Breakers is seeded as an out-of-stock example.
+
+### Try the purchase journey
+
+1. Open the live application and create a demo account using a non-sensitive email and password.
+2. Search for **Ember Tides**, open its product page and select an available seller offer.
+3. Add the offer to the cart, sign in if prompted and proceed to checkout.
+4. Complete the simulated payment. The backend accepts the sandbox token `tok_test_approved`; no real payment details are needed.
+5. Open the order confirmation or order history and view the allocated demo key.
+
+If the selected offer is sold out, choose another in-stock offer. Demo keys are not redeemable on any external platform.
+
+## Technology stack
+
+| Layer | Technologies |
+| --- | --- |
+| Frontend | React, TypeScript, Vite, Tailwind CSS, React Router, TanStack Query, Tabler Icons |
+| Backend | Go, Gin, GORM, REST/JSON |
+| Data | PostgreSQL, `pg_trgm`, `citext`, versioned SQL migrations |
+| Authentication and security | JWT, HttpOnly cookies, bcrypt, AES-256-GCM, same-origin write protection |
+| Testing | Go test, Testify, Vitest, React Testing Library, Playwright |
+| Infrastructure | Docker, Docker Compose, Nginx, Render |
+| Source control | Git and GitHub |
+
+## Architecture
+
+The backend is organized as a modular monolith. HTTP handling, business rules, persistence and infrastructure are separated without introducing distributed business-service complexity. The frontend is a separate SPA; Nginx serves its production build and proxies API requests.
+
+```mermaid
+flowchart TD
+    Browser[Customer browser] -->|HTTPS| Web[Render: eneba-web / Nginx]
+    Web --> SPA[React SPA static assets]
+    Web -->|HTTPS / API reverse proxy| API[Render: eneba-api / Go + Gin]
+    API --> Service[Business logic and validation]
+    Service --> Store[Persistence / GORM]
+    Store --> DB[(Render PostgreSQL)]
+    API --> Platform[Authentication and key encryption]
+```
+
+In development, Vite forwards `/api` and `/healthz` to the local Go server. In production, Nginx forwards those requests to the configured backend. The browser continues to use relative, same-origin API URLs.
+
+### Backend organization
+
+| Layer | Responsibility |
+| --- | --- |
+| `internal/httpapi` | Gin routes, HTTP handlers, request/response DTOs and middleware |
+| `internal/service` | Business logic and validation, independent of HTTP and GORM |
+| `internal/store` | PostgreSQL queries, persistence and transactions |
+| `internal/platform` | Database connectivity, migration support and security infrastructure |
+| `internal/config` | Environment configuration and validation |
+| `internal/seed` | Reproducible fictional catalog and homepage data |
+| `internal/testutil` | Dedicated test database setup and fixtures |
+
+### Repository layout
+
+```text
+eneba-marketplace/
+├── backend/
+│   ├── cmd/                 # server, migrate, seed entrypoints
+│   ├── internal/            # application layers and tests
+│   ├── migrations/          # embedded SQL migrations
+│   ├── Dockerfile
+│   └── start.sh
+├── frontend/                # React application and browser tests
+│   ├── src/
+│   ├── e2e/
+│   ├── Dockerfile
+│   └── nginx.conf.template
+├── docker/postgres/initdb/  # local test database initialization
+├── docs/                    # decisions, test report and AI logs
+├── scripts/                 # AI conversation log exporter
+├── .env.example
+├── compose.yaml
+├── render.yaml
+└── README.md
+```
+
+## Database design
+
+PostgreSQL is the source of truth for marketplace products, sellers, inventory, customer accounts and completed orders. Prices are represented as integer cents to avoid floating-point rounding in financial calculations.
+
+```mermaid
+erDiagram
+    PLATFORMS ||--o{ PRODUCTS : categorizes
+    REGIONS ||--o{ PRODUCTS : scopes
+    PRODUCTS ||--o{ OFFERS : has
+    SELLERS ||--o{ OFFERS : lists
+    OFFERS ||--o{ DIGITAL_KEYS : holds
+    USERS ||--o{ CART_ITEMS : owns
+    OFFERS ||--o{ CART_ITEMS : selects
+    USERS ||--o{ ORDERS : places
+    ORDERS ||--o{ ORDER_ITEMS : contains
+    OFFERS ||--o{ ORDER_ITEMS : purchased
+    ORDER_ITEMS o|--o{ DIGITAL_KEYS : allocates
+    HOMEPAGE_BLOCKS ||--o{ HOMEPAGE_BLOCK_ITEMS : contains
+    PRODUCTS o|--o{ HOMEPAGE_BLOCK_ITEMS : references
+```
+
+Products may have no platform or region; homepage items may represent banners instead of products. `schema_migrations` tracks migration versions. The diagram shows the main relationships rather than every column or constraint.
+
+- Catalog and offer records support multiple sellers per product.
+- Homepage blocks are ordered and configured in the database; product rows can be selected by popularity, discount or curated entries.
+- Orders retain product names, seller names and unit-price snapshots at purchase time.
+- Digital keys store encrypted values and track availability and allocation.
+- SQL migrations create the schema, constraints, indexes and PostgreSQL extensions. Migration `000006_catalog_images` repairs missing, blank or legacy placeholder image URLs for existing demo catalog records.
 
 ## Local setup
 
-1. Create `.env` from `.env.example`. Generate the secrets and keep them out of git:
+### Prerequisites
 
-   ```sh
-   cp .env.example .env
-   # Replace JWT_SECRET with: openssl rand -hex 32
-   # Replace KEY_ENCRYPTION_KEY with: openssl rand -base64 32
-   # Set POSTGRES_PASSWORD to the same password as in DATABASE_URL
-   ```
+- Go 1.27 or newer, as specified by the original project documentation.
+- Node.js and npm compatible with the frontend dependencies (the recorded test environment used Node 24.21.0 and npm 11.19.0).
+- Docker with Docker Compose v2.
+- Git and OpenSSL for local setup.
 
-   `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` configure the Docker PostgreSQL container. They must match `DATABASE_URL`.
-
-   Keep `KEY_ENCRYPTION_KEY` the same for the life of a database. Seeding encrypts the digital keys with it, and the server decrypts them with it. A different key makes order details fail with a 500 (`decrypt key: ... authentication failed`). Start the server and seed from the same `.env`. If you change the key, drop and recreate the database, then migrate and seed again. On startup the server decrypts one stored key and exits with status 1 if `KEY_ENCRYPTION_KEY` does not match. This catches the usual mistake, but it checks only one row.
-
-2. Start PostgreSQL in Docker. Docker Desktop must be running. The data lives in the named volume `eneba-marketplace_pgdata`, so it survives `docker compose stop` and container recreation. The container listens only on `127.0.0.1:5432`, and the health check waits until the database accepts connections:
-
-   ```sh
-   docker compose up -d --wait postgres
-   docker compose config --services   # prints: postgres
-   ```
-
-   On first start, `docker/postgres/initdb/01-test-database.sh` creates the `eneba_test` database. The init scripts run only when the volume is new. The `pg_trgm` and `citext` extensions are created by the migrations.
-
-   If Homebrew PostgreSQL is installed, stop it first with `brew services stop postgresql@17`. Both clusters use port 5432, so they cannot run together.
-
-3. Migrate and seed. Seeding is idempotent, so rerunning it adds nothing. Run these from `backend/`:
-
-   ```sh
-   set -a; . ../.env; set +a
-   go run ./cmd/migrate up
-   go run ./cmd/seed
-   ```
-
-Other migration commands: `go run ./cmd/migrate down 1`, `go run ./cmd/migrate version`.
-
-### Three terminals
-
-After the one-time setup above, start each part in its own terminal from the repository root:
+### 1. Clone and configure
 
 ```sh
-# Terminal 1: database (skip if it is already running)
-docker compose up -d --wait postgres
+git clone https://github.com/madushamjayarathne-cmd/eneba-marketplace.git
+cd eneba-marketplace
+cp .env.example .env
+```
 
-# Terminal 2: API on http://localhost:8080
+Edit `.env` locally. Set a local PostgreSQL password and use the same value in `POSTGRES_PASSWORD`, `DATABASE_URL` and `TEST_DATABASE_URL` (URL-encode it in connection strings if required). Generate your own application secrets:
+
+```sh
+openssl rand -hex 32       # JWT_SECRET
+openssl rand -base64 32    # KEY_ENCRYPTION_KEY
+```
+
+Set `DATABASE_URL` to the development database `eneba_marketplace` and `TEST_DATABASE_URL` to the separate `eneba_test` database. Never commit the populated `.env` file.
+
+**Keep the encryption key stable for the lifetime of a database.** Existing encrypted keys cannot be decrypted with a newly generated key. The server checks a stored key at startup when available; this is a mismatch safeguard, not a complete integrity audit.
+
+### 2. Start PostgreSQL
+
+From the repository root:
+
+```sh
+docker compose up -d --wait postgres
+```
+
+The local PostgreSQL container listens on `127.0.0.1:5432`. Its initialization script creates `eneba_test` on first initialization of a new volume. If port 5432 is already occupied by another PostgreSQL instance, stop that instance or adjust the local configuration.
+
+Existing volumes do not rerun initialization scripts. Verify the dedicated test database exists before running integration or browser tests.
+
+### 3. Apply migrations and seed the catalog
+
+```sh
 cd backend
 set -a; . ../.env; set +a
-go run ./cmd/server
-# In another shell, check it: curl http://localhost:8080/healthz
+go mod download
+go run ./cmd/migrate up
+go run ./cmd/seed
+go run ./cmd/migrate version
+```
 
-# Terminal 3: frontend on http://localhost:5173
+The seed command initializes the fictional catalog, offers, demo keys and homepage blocks. Repeated execution preserves configured image URLs and fills missing default data; it is not a general-purpose inventory replenishment or database synchronization tool.
+
+### 4. Start the API
+
+In the same backend terminal:
+
+```sh
+go run ./cmd/server
+```
+
+The default local API address is `http://localhost:8080`. In another terminal, confirm the database health check:
+
+```sh
+curl -i http://localhost:8080/healthz
+```
+
+### 5. Start the frontend
+
+Open a new terminal at the repository root:
+
+```sh
 cd frontend
+npm ci
 npm run dev
 ```
 
-The API must be running before the frontend loads data. Vite proxies `/api` and `/healthz` to it.
+Open [http://localhost:5173](http://localhost:5173). If the lockfile is unavailable, use `npm install` instead of `npm ci`.
 
-To stop the database and keep its data, run `docker compose stop postgres`. Do not run `docker compose down -v`, because `-v` deletes the volume and all data with it.
+### Stop local services
 
-### Existing database data
+Stop the Go and Vite processes with Ctrl+C. From the repository root:
 
-The first Docker start creates an empty volume. To restore data from a `pg_dump` of an earlier database, run `docker compose up -d --wait postgres` and then `pg_restore --no-owner --no-privileges` into `eneba_marketplace`. Keep the dump outside the repository, because it contains password hashes and encrypted keys. To return to Homebrew PostgreSQL, run `docker compose stop postgres` and then `brew services start postgresql@17`.
+```sh
+docker compose stop postgres
+```
 
-## Tests
+This retains database data. Do not remove the Compose volume or run migration reset against any database containing data you need.
 
-Database tests run against `TEST_DATABASE_URL`. They are skipped when it is unset.
+### Optional: full Docker stack
+
+The Compose `full` profile includes migration, API and web services. For a separate disposable verification environment, use a unique Compose project and database name, and ensure the effective connection strings and secrets refer to that environment. Check the resolved configuration locally before starting (do not share its secret values):
+
+```sh
+POSTGRES_DB=eneba_stack_verify docker compose -p eneba-stack --profile full config --services
+POSTGRES_DB=eneba_stack_verify docker compose -p eneba-stack --profile full up -d --build --wait
+```
+
+Stop the local API and any service using conflicting published ports first. The web service is exposed at `http://127.0.0.1:8080`. Stop the verification stack without deleting data using:
+
+```sh
+docker compose -p eneba-stack --profile full down
+```
+
+## Environment variables
+
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | Application, migration and seed PostgreSQL connection string. |
+| `TEST_DATABASE_URL` | Dedicated PostgreSQL test connection. Use `eneba_test`; never use production or development data. |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Local Compose database configuration. |
+| `JWT_SECRET` | Session token signing secret, at least 32 characters. |
+| `KEY_ENCRYPTION_KEY` | Base64-encoded 32-byte AES key; preserve across restarts. |
+| `APP_ENV` | Environment mode; use `production` on Render. |
+| `PORT` | Listening port; local default 8080, provided by Render in production. |
+| `GIN_MODE` | Optional Gin runtime mode; `release` for production. |
+| `BACKEND_URL` | Nginx upstream including scheme, e.g. `http://api:8080` locally or `https://YOUR-API.onrender.com` on Render. |
+| `BACKEND_HOST` | Matching upstream hostname (and port if needed), without a scheme. |
+| `API_PROXY_TARGET` | Optional Vite development proxy override. |
+
+## API reference
+
+REST endpoints are served under `/api/v1` (except `/healthz`). Browser writes use same-origin requests. Session cookies are used for authenticated operations; errors are returned as structured JSON.
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | `/healthz` | Database connectivity health check |
+| GET | `/api/v1/home/blocks` | Enabled homepage blocks |
+| GET | `/api/v1/home/blocks/{key}` | Content for an individual block |
+| GET | `/api/v1/products` | Filtered, sorted and paginated catalog |
+| GET | `/api/v1/products/{slug}` | Product information |
+| GET | `/api/v1/products/{slug}/offers` | Seller offers and availability |
+| GET | `/api/v1/search` | Product-name search |
+| GET | `/api/v1/platforms` | Platform lookup |
+| GET | `/api/v1/regions` | Region lookup |
+| POST | `/api/v1/auth/register` | Account registration |
+| POST | `/api/v1/auth/login` | Establish authenticated session |
+| POST | `/api/v1/auth/logout` | Clear session cookie |
+| GET | `/api/v1/auth/me` | Current authenticated account |
+| POST | `/api/v1/checkout` | Simulated checkout (authenticated, idempotency header required) |
+| GET | `/api/v1/orders` | Current customer's order history |
+| GET | `/api/v1/orders/{id}` | Owner-only order details and allocated keys |
+
+The table lists the principal documented endpoints; consult the Gin route definitions for the full current contract, including account updates.
+
+Example catalog and search requests:
+
+```sh
+curl 'http://localhost:8080/api/v1/products?platform=pc&sort=price_asc&page=1&page_size=24'
+curl 'http://localhost:8080/api/v1/search?q=ember&limit=8'
+curl 'http://localhost:8080/api/v1/products/ember-tides/offers'
+```
+
+Catalog filters include `platform`, `region`, `kind`, `min_price`, `max_price` (integer cents), `q`, `sort`, `page` and `page_size`. The documented sort options are `popularity`, `price_asc`, `price_desc` and `name_asc`.
+
+## Checkout and security
+
+The critical purchase flow is designed to prevent duplicate order creation and allocation of the same digital key to multiple customers.
+
+```mermaid
+sequenceDiagram
+    participant U as Customer
+    participant A as API
+    participant D as PostgreSQL
+    U->>A: Checkout + Idempotency-Key
+    A->>A: Validate session, request and sandbox payment
+    A->>D: Begin transaction / resolve order and stock
+    A->>D: Allocate available keys with row locking
+    A->>D: Persist order, items and allocations
+    alt Successful checkout
+        A->>D: Commit
+        A-->>U: Order confirmation
+        U->>A: Request owned order details
+        A-->>U: Allocated demo keys
+    else Transaction failure
+        A->>D: Roll back
+        A-->>U: Structured error
+    end
+```
+
+The sequence is a conceptual view of the flow, not an exact statement-by-statement trace.
+
+### Engineering safeguards
+
+- **Atomic checkout:** order records and key allocation are committed as one database transaction; failures must not leave partially purchased orders.
+- **Concurrency control:** `FOR UPDATE SKIP LOCKED` selects available inventory without letting concurrent checkouts allocate the same key.
+- **Idempotency:** an `Idempotency-Key` and per-user uniqueness constraint protect against duplicate order creation during retries.
+- **Trusted pricing:** the server reads prices from the database, rather than accepting client-supplied totals.
+- **Password protection:** passwords are hashed with bcrypt; session authentication uses signed JWTs in HttpOnly cookies.
+- **Cross-site protection:** same-origin write validation and proxy configuration support CSRF protection.
+- **Key protection:** AES-256-GCM encrypts demo digital keys at rest; keys are returned only through authorized order details, not the checkout response.
+- **Authorization:** access to order details is restricted to the owner; unauthorized cross-user lookups do not expose order contents.
+
+These are application-level safeguards for a demonstration, not a claim of production security certification. Logout clears the cookie; an already issued JWT may remain valid until expiry.
+
+## Testing
+
+Testing covers isolated business rules, PostgreSQL integration, HTTP behavior, React components and the main customer journey. See [the detailed test report](docs/TEST_REPORT.md) for recorded scenarios, coverage and defects.
+
+### Backend
+
+Start the local PostgreSQL service, then run from the repository root:
 
 ```sh
 cd backend
 set -a; . ../.env; set +a
+# Ensure TEST_DATABASE_URL refers to eneba_test before continuing.
 gofmt -l .
 go vet ./...
-go test -p 1 ./...
+go build ./...
+go test -p 1 ./... -count=1 -v
 ```
 
-`-p 1` runs packages one at a time. The shared test database is seeded under an advisory lock.
+Database tests skip when `TEST_DATABASE_URL` is unset. The updated Go test helper validates the URL and checks the actual database name before migration and seeding. Package-level tests are run serially to limit shared test database interference.
 
-Concurrency tests (checkout key allocation) should also run under the race detector:
+Race detector for checkout and related backend code:
 
 ```sh
-go test -race -p 1 ./internal/store/... ./internal/httpapi/... ./internal/platform/...
+go test -race -p 1 ./internal/store/... ./internal/httpapi/... ./internal/platform/... -count=1
 ```
 
-## Frontend
-
-The frontend is in `frontend/` and uses Vite, React, TypeScript, and Tailwind CSS. It was tested with Node 24.21.0 and npm 11.19.0. Install dependencies once:
+Image persistence regression tests:
 
 ```sh
-cd frontend
-npm install
+go test -p 1 ./internal/seed ./internal/testutil -v -count=1
 ```
 
-With the API running on port 8080, start the dev server. Vite proxies `/api` and `/healthz` to the API, and `API_PROXY_TARGET` overrides the target:
+### Frontend
+
+From the `frontend/` directory:
 
 ```sh
-npm run dev        # http://localhost:5173
+npm ci
+npm run lint
+npm run typecheck
+npm run test
+npm run test:coverage
+npm run build
 ```
 
-Checks and build:
+### End-to-end
 
-```sh
-npm run test       # Vitest unit tests
-npm run typecheck  # TypeScript, no emit
-npm run lint       # oxlint
-npm run build      # production bundle in dist/
-```
-
-This is an unofficial portfolio demo. All marketplace data comes from the API, and the frontend contains no product, seller, or price data.
-
-## End-to-end tests
-
-The Playwright journey (`frontend/e2e/purchase-journey.spec.ts`) registers a user, buys a key with the sandbox card token, and checks the order history. It runs on Chromium only.
+The Playwright Chromium purchase journey covers registration, login, search, product selection, cart, checkout and order history.
 
 ```sh
 cd frontend
-npx playwright install chromium   # first run only
+npx playwright install chromium
 npm run test:e2e
 ```
 
-Before it starts, the web server resets `TEST_DATABASE_URL` with `go run ./cmd/migrate reset`, then migrates and seeds it. The reset refuses any database name that does not end in `_test`, so it can never touch `eneba_marketplace`. The E2E run uses the fixed test key from `testutil`, not your `.env` key.
+**Important:** E2E setup resets its test database. Confirm `TEST_DATABASE_URL` is the disposable local `eneba_test` database, not development or production. Do not run E2E and integration suites concurrently against the same test database.
 
-## Docker
+### Recorded test results
 
-The Dockerfiles are `backend/Dockerfile` (a static Go binary on Alpine, running as a non-root user) and `frontend/Dockerfile` (a Vite build served by nginx 1.27). Compose defines the database and, in the `full` profile, the migrate step, the API, and the web container.
+The following results are from the repository's test report dated **30 November 2026**, before the December image persistence changes. They are historical measurements, not a fresh run against the final revision.
 
-```sh
-# Database only (the local development setup above)
-docker compose up -d --wait postgres
+| Check | Recorded result |
+| --- | --- |
+| Go tests | 257 passed, 0 failed, 0 skipped |
+| Targeted Go race-detector run | 113 passed; no race reported |
+| Go vet and formatting | No findings or formatting issues reported |
+| Frontend unit/component tests | 44 passed across 10 files |
+| Frontend lint, type-check and build | Passed |
+| Playwright Chromium purchase journey | 1 passed |
+| Frontend statement coverage | 41.17% |
 
-# Full stack. Use a separate project name and database so it does not touch your development data.
-POSTGRES_DB=eneba_stack_verify docker compose -p eneba-stack --profile full up -d --build --wait
-```
+The later catalog repair adds database regression coverage for repeated seeding, image preservation and test database isolation. Its standalone configuration checks passed in the patch preparation environment; the complete post-fix suite has not been independently recorded here. Deployment and corrected image rendering were confirmed during manual verification on 2 December 2026. Consult the current test report or CI output for any subsequent test runs.
 
-The full stack publishes the web container on `127.0.0.1:8080`, so stop a local API that is running on that port first. Check it with `curl http://127.0.0.1:8080/healthz`, then remove it with `docker compose -p eneba-stack --profile full down -v`. The `-v` removes only that project's volume.
+## Render deployment
 
-nginx listens on `${PORT}` (default 8080) and reads `BACKEND_URL` and `BACKEND_HOST` at startup. It keeps the CSRF Origin check: a same-site Origin is rewritten to the backend host, and a cross-site write request returns 403.
+The application uses a Render Blueprint (`render.yaml`) containing three resources:
 
-## Environment variables
+| Resource | Responsibility |
+| --- | --- |
+| `eneba-web` | Dockerized React build served by Nginx |
+| `eneba-api` | Dockerized Go REST API |
+| `eneba-db` | Managed PostgreSQL database |
 
-Copy `.env.example` to `.env` and replace each placeholder. Never commit `.env`.
+Public demo: **[https://eneba-web-aj1s.onrender.com](https://eneba-web-aj1s.onrender.com)**.
 
-| Variable | Used by | Notes |
-| --- | --- | --- |
-| `DATABASE_URL` | API, migrate, seed | PostgreSQL connection string. |
-| `TEST_DATABASE_URL` | Go tests, Playwright | Must point at a database whose name ends in `_test`. |
-| `JWT_SECRET` | API | At least 32 characters. `openssl rand -hex 32`. |
-| `KEY_ENCRYPTION_KEY` | API, seed | Base64 of 32 bytes (AES-256). `openssl rand -base64 32`. Keep it the same for the life of a database. A mismatch makes the server exit at startup. |
-| `APP_ENV` | API | `production` enables production behaviour. |
-| `PORT` | API, nginx | Default 8080. Render injects its own value, which is commonly 10000. |
-| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Compose | Must match `DATABASE_URL`. |
-| `BACKEND_URL` | nginx (container) | Upstream API URL with its scheme, for example `http://api:8080` locally or `https://<api-host>` on Render. |
-| `BACKEND_HOST` | nginx (container) | The API's `host[:port]`, used as the Host header. |
-| `API_PROXY_TARGET` | Vite dev server | Overrides the proxy target for `npm run dev`. |
+### Reproduce the deployment
 
-## Render deployment (not yet deployed)
+1. Create a Blueprint from the repository and desired branch in the Render dashboard.
+2. Configure the backend database connection and required secrets. Generate a fresh encryption key only for a new database; preserve the key for an existing database.
+3. Configure `APP_ENV=production` and optionally `GIN_MODE=release` on the API service.
+4. After the API service receives its public hostname, set the web service's `BACKEND_URL` to `https://YOUR-API.onrender.com` and `BACKEND_HOST` to `YOUR-API.onrender.com`. Use the actual assigned hostname.
+5. Deploy the services and inspect logs. The backend startup script runs migrations, seeds the database and starts the server. Keep both proxy variables configured when synchronizing the Blueprint.
+6. Verify `/healthz`, catalog and homepage responses, then exercise registration, login, checkout and order retrieval through the public frontend.
 
-`render.yaml` defines a Blueprint with three resources: the `eneba-api` web service (Docker, `/healthz`), the `eneba-web` web service (Docker, nginx), and the `eneba-db` free PostgreSQL database. Deployment is pending. The steps below have not been run on a Render account.
+The free-tier configuration uses the public HTTPS backend endpoint instead of relying on private inbound service connectivity. The browser still accesses the API through Nginx on the frontend origin.
 
-1. In the Render dashboard, choose **New > Blueprint** and select this repository and branch.
-2. Enter `KEY_ENCRYPTION_KEY` when prompted. Generate it with `openssl rand -base64 32`, and keep a copy, because the stored keys cannot be decrypted without it. `JWT_SECRET` is generated by Render.
-3. Once `eneba-api` has a URL, open `eneba-web` and set `BACKEND_URL` to `https://<eneba-api host>`, then redeploy `eneba-web`. `BACKEND_HOST` is filled in from `eneba-api` automatically.
-4. Wait until both services report healthy. The API runs `migrate up`, then `seed`, then the server. Seeding is idempotent, so each restart leaves the data unchanged.
-5. Smoke test: open the web URL, search for a product, add an offer to the cart, check out with the test card token `tok_test_approved`, and open the order. The key should appear under the order.
+For an existing deployment, the migration runner tracks migration versions automatically. Do not manually edit `schema_migrations` or reset the database as part of a routine deployment.
 
-Limitations: the free PostgreSQL database expires after 30 days. Free web services sleep when idle, so the first request after a pause is slow. Render validation (`render blueprints validate`) has not been run, because it needs a Render workspace. The `fromService` `host` value and the managed database's support for `pg_trgm` are not verified. See [docs/DECISIONS.md](docs/DECISIONS.md) for the decisions.
-
-## API
-
-Base path `/api/v1`. Errors use the envelope `{"error":{"code","message","details"}}`. Session state is held in the `eneba_session` HttpOnly cookie. Write requests must be same-origin and send a JSON body.
-
-| Method | Path | Notes |
-|--------|------|-------|
-| GET | `/healthz` | Database ping. Returns 200 or 503. |
-| POST | `/api/v1/auth/register` | `email`, `password` (8 to 72 bytes). Returns 201 and does not sign in. Duplicate email returns 409 `EMAIL_TAKEN`. |
-| POST | `/api/v1/auth/login` | Returns 200 and sets the session cookie. Wrong password and unknown email both return 401 `INVALID_CREDENTIALS`. |
-| POST | `/api/v1/auth/logout` | Clears the cookie and returns 204. An issued token stays valid until it expires (24h). |
-| GET | `/api/v1/auth/me` | Current user. Requires a session. |
-| POST | `/api/v1/checkout` | Requires a session and an `Idempotency-Key` header (1 to 128 characters). Body: `items: [{offer_id, quantity}]` and `payment: {method: "card", card_token}`. Returns 201 for a new order and 200 for a replay. Prices come from the database. Unknown fields such as `unit_price_cents` return 400. Responses never include key codes. Test card token `tok_test_approved` succeeds. Any other token returns 402 `PAYMENT_DECLINED`. |
-| GET | `/api/v1/orders` | The caller's orders, paginated (`page`, `page_size` max 50). Requires a session. |
-| GET | `/api/v1/orders/{id}` | One order with its allocated keys. Requires a session. Other users' orders return 404. |
-| GET | `/api/v1/home/blocks` | Enabled homepage blocks, in position order. |
-| GET | `/api/v1/home/blocks/{key}` | Items for one block. Unknown keys return 404. |
-| GET | `/api/v1/products` | `platform`, `region`, `kind`, `min_price`, `max_price` (cents), `q`, `sort` (`popularity` default, `price_asc`, `price_desc`, `name_asc`), `page`, `page_size` (max 60). |
-| GET | `/api/v1/products/{slug}` | Product detail, wrapped as `{"product": {...}}`. |
-| GET | `/api/v1/products/{slug}/offers` | Offers sorted by price. `sort` accepts `price_asc` or `price_desc`. Only `in_stock` is exposed, never key counts. |
-| GET | `/api/v1/search` | `q` (2 to 100 characters), `limit` (default 8, max 20). Typo-tolerant. |
-| GET | `/api/v1/platforms`, `/api/v1/regions` | Lookup lists. |
-
-## Layout
-
-```
-cmd/            entrypoints: server, migrate, seed
-internal/config     environment loading and validation
-internal/platform   database, migrations, AES-GCM key cipher
-internal/service    business rules and validation (no HTTP or GORM imports)
-internal/store      PostgreSQL access through GORM
-internal/httpapi    Gin handlers, DTOs, routes
-internal/seed       fictional marketplace data
-internal/testutil   shared test database helper
-migrations/         versioned SQL (embedded into the binary)
-frontend/           React, TypeScript, Vite, and Tailwind SPA
-scripts/            export_ai_log.py
-docs/               decisions, AI conversation logs
-```
-
-## AI conversation log export
-
-Eneba requires the full AI conversation history. The Copilot CLI writes each session to `~/.copilot/session-state/<session-id>/events.jsonl`. The export script converts that file to Markdown without summarizing it.
+### Production smoke checks
 
 ```sh
-python3 scripts/export_ai_log.py --out docs/ai-logs/session-export.md --label "Session"
+curl -i --max-time 120 'https://eneba-web-aj1s.onrender.com/api/v1/products'
+curl --max-time 120 'https://eneba-web-aj1s.onrender.com/api/v1/home/blocks/hero_banners'
 ```
 
-- The export includes every user prompt, assistant response, tool call with its arguments, and tool result in full.
-- Secret-looking values are redacted by default. Use `--redact-env NAME` to also redact the exact value of an environment variable, for example a local database password that is typed in a command. Use `--include-reasoning` for model reasoning and `--include-system` for the system prompt. Use `--no-redact` only for a private copy.
-- Pass `--events PATH` to choose a specific session. Without it, the most recently modified session is used.
-- Review each export for anything sensitive before committing it.
-- The committed exports in `docs/ai-logs/` are redacted. Keep a complete, unredacted copy outside the repository and never commit it. It contains the values from `.env`:
+Also confirm that the API service's own `/healthz` returns HTTP 200. Cold starts may require a retry. The catalog response should contain the configured `image_url` values, and the browser must actually load those assets.
+
+## Engineering decisions and lessons
+
+### Choosing Go and a modular monolith
+
+Go was selected as the backend technology for this assignment, providing an opportunity to apply prior backend engineering experience in a different language. Gin supplies HTTP routing, GORM handles persistence, and explicit SQL is used where database behavior matters. A modular monolith keeps the implementation manageable for the assignment's scope while preserving clear application boundaries.
+
+### PostgreSQL-based search
+
+PostgreSQL's `pg_trgm` extension provides similarity matching for imperfect product names. This avoids a separate search service for a small catalog and keeps search close to the data. A larger production catalog could require dedicated search infrastructure and more extensive ranking evaluation.
+
+### Render reverse proxy troubleshooting
+
+The initial deployment encountered 502 responses when the web service used an unsuitable internal backend address or missing upstream configuration. Configuring the public HTTPS backend URL and the matching Host value resolved the reported connectivity issue without introducing cross-origin requests from the SPA.
+
+### Catalog image persistence
+
+During deployment testing, manually configured image URLs reverted to placeholder values. The previous seeder replaced product images during upserts and rebuilt homepage items. The repair introduces explicit image specifications, preserves existing non-placeholder URLs, avoids unnecessary deletion of homepage items and adds migration `000006` to update legacy image records. It also introduces regression tests for reseeding and safeguards in the Go test database helper.
+
+The data repair updates image fields without resetting customer records, orders or encrypted keys. Existing custom images take precedence over defaults. The original seed inventory algorithm is retained; reseeding is not a full synchronization or concurrency redesign.
+
+Additional design trade-offs are recorded in [docs/DECISIONS.md](docs/DECISIONS.md).
+
+## AI-assisted development
+
+AI and agentic coding were used throughout the assignment, including planning, Go and React implementation, reviewing code, generating test cases, troubleshooting deployment and repairing catalog image persistence. Development involved iterating on AI-generated suggestions, inspecting code changes, running tests and checking the deployed application.
+
+The assignment requires complete conversation records containing user prompts and assistant responses. The project includes an exporter for Copilot CLI session events and a [directory for AI conversation logs](docs/ai-logs/). The final submission should include the relevant complete sessions from all AI tools used, including deployment troubleshooting and subsequent ChatGPT discussions not captured by Copilot.
+
+For a specific Copilot session, export from the repository root:
 
 ```sh
-python3 scripts/export_ai_log.py --out ../eneba-private-ai-logs/full-session-unredacted.md --label "Full session (private)" --no-redact --include-reasoning --include-system
+python3 scripts/export_ai_log.py \
+  --events "$HOME/.copilot/session-state/SESSION_ID/events.jsonl" \
+  --out docs/ai-logs/session-export.md \
+  --label "Development session"
 ```
+
+Replace `SESSION_ID` with the actual session identifier and use a distinct filename for each session. Run `python3 scripts/export_ai_log.py --help` for supported options. Review logs before publishing: redact credentials, tokens, private personal data and other sensitive values while keeping the substantive prompts and responses intact. Do not publish unredacted secrets. Supply any additional chat exports or conversation links with the submission email.
+
+## Known limitations
+
+- **Demo scope:** fictional catalog, simulated payments and non-redeemable keys. No real payment processing, seller onboarding, tax processing, refund system or commercial fulfillment is claimed.
+- **Hosting:** free Render web services may sleep when idle; the free PostgreSQL database has a limited lifetime. Confirm the current expiry date in the Render dashboard. Hosting is not intended for continuous production availability.
+- **Assets:** product and banner artwork is currently referenced through third-party image URLs. Commercial game artwork does not represent the fictional products and its public display rights are not established by this project. Replace unlicensed or misleading artwork with original or appropriately licensed assets before public distribution. External links can also become unavailable.
+- **Testing:** frontend page-level coverage is partial, the recorded browser journey uses Chromium only, and the final post-repair automated suite should be rerun and documented. No comprehensive load or security audit is claimed.
+- **Inventory and data:** demo stock is finite; sold-out offers are expected. Database seeding is intended to initialize and preserve demo data, not simulate a full seller inventory management system.
+
+## Author
+
+Madusha Jayarathne — Eneba Internship Assignment 2027.
