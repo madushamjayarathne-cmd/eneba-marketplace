@@ -28,15 +28,12 @@ services:
     dockerContext: ./frontend
     healthCheckPath: /
     envVars:
-      # BACKEND_URL must include the scheme, for example https://eneba-api.onrender.com. Blueprints cannot prefix a scheme,
-      # so it is entered in the dashboard. BACKEND_HOST is read from eneba-api so the Host header always matches.
       - key: BACKEND_URL
         sync: false
       - key: BACKEND_HOST
-        fromService:
-          type: web
-          name: eneba-api
-          property: host
+        sync: false
+      - key: GIN_MODE
+        value: release
 
 databases:
   - name: eneba-db
