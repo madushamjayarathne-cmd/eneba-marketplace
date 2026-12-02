@@ -93,34 +93,30 @@ func TestKeyPlainPrefix(t *testing.T) {
 	}
 }
 
-func TestPlaceholderURL(t *testing.T) {
-	cases := []struct {
-		name  string
-		text  string
-		w, h  int
-		want  string
-		query string
-	}{
-		{name: "spaces become plus signs", text: "Summit Breakers", w: 600, h: 338, want: "https://placehold.co/600x338?text=Summit+Breakers", query: "Summit Breakers"},
-		{name: "ampersand is escaped", text: "A&B", w: 1200, h: 400, want: "https://placehold.co/1200x400?text=A%26B", query: "A&B"},
-		{name: "unicode is percent-encoded", text: "Café", w: 10, h: 10, want: "https://placehold.co/10x10?text=Caf%C3%A9", query: "Café"},
-		{name: "empty text still yields a valid URL", text: "", w: 1, h: 1, want: "https://placehold.co/1x1?text="},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := placeholderURL(tc.text, tc.w, tc.h)
-			assert.Equal(t, tc.want, got)
-			if tc.query != "" {
-				parsed, err := url.Parse(got)
-				require.NoError(t, err)
-				assert.Equal(t, tc.query, parsed.Query().Get("text"), "query must round-trip")
-			}
-		})
-	}
-
+func TestConfiguredImageURLs(t *testing.T) {
+	assert.Len(t, productSpecs, 28)
+	seen := map[string]bool{}
 	for _, p := range productSpecs {
-		got := placeholderURL(p.Name, 600, 338)
-		assert.True(t, strings.HasPrefix(got, "https://placehold.co/600x338?text="), got)
-		assert.Equal(t, got, placeholderURL(p.Name, 600, 338), "repeated calls must return the same URL")
+		assert.False(t, seen[p.Slug], "duplicate product slug: %s", p.Slug)
+		seen[p.Slug] = true
+		assertImageURL(t, p.Slug, p.ImageURL)
 	}
+	count := 0
+	for _, b := range homeBlockSpecs {
+		for _, banner := range b.Banners {
+			count++
+			assertImageURL(t, banner.Link, banner.ImageURL)
+			assert.True(t, seen[strings.TrimPrefix(banner.Link, "/products/")], banner.Link)
+		}
+	}
+	assert.Equal(t, 3, count)
+}
+
+func assertImageURL(t *testing.T, name, raw string) {
+	t.Helper()
+	u, err := url.Parse(raw)
+	require.NoError(t, err, name)
+	assert.Equal(t, "https", u.Scheme, name)
+	assert.NotEmpty(t, u.Host, name)
+	assert.NotEqual(t, "placehold.co", u.Hostname(), name)
 }

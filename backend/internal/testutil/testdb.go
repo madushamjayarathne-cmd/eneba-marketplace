@@ -4,6 +4,7 @@ package testutil
 import (
 	"context"
 	"fmt"
+	neturl "net/url"
 	"os"
 	"sync"
 	"testing"
@@ -40,7 +41,19 @@ func SeededDB(t *testing.T) *gorm.DB {
 	return setupDB
 }
 
+// Fail closed before migrations, fixtures or the seeder can modify data.
+func validateTestDatabaseURL(raw string) error {
+	u, err := neturl.Parse(raw)
+	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.Path != "/eneba_test" {
+		return fmt.Errorf("TEST_DATABASE_URL must be a PostgreSQL URL for eneba_test")
+	}
+	return nil
+}
+
 func setup(url string) (*gorm.DB, error) {
+	if err := validateTestDatabaseURL(url); err != nil {
+		return nil, err
+	}
 	db, err := platform.OpenDB(url)
 	if err != nil {
 		return nil, err
@@ -50,6 +63,11 @@ func setup(url string) (*gorm.DB, error) {
 		return nil, err
 	}
 	ctx := context.Background()
+	var databaseName string
+	if err := db.Raw("SELECT current_database()").Row().Scan(&databaseName); err != nil || databaseName != "eneba_test" {
+		_ = sqlDB.Close()
+		return nil, fmt.Errorf("test connection must resolve to eneba_test")
+	}
 	conn, err := sqlDB.Conn(ctx)
 	if err != nil {
 		return nil, err

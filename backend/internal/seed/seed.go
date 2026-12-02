@@ -1,10 +1,10 @@
-// Package seed loads fictional marketplace data. Every statement is an upsert, so running Run repeatedly converges to the same state.
+// Package seed initializes fictional marketplace data without replacing existing
+// catalog and homepage customizations. Missing or placeholder images are repaired.
 package seed
 
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"strings"
 
 	"github.com/madushamjayarathne-cmd/eneba-marketplace/internal/platform"
@@ -63,17 +63,11 @@ func seedProducts(tx *gorm.DB) error {
 		if err := exec(tx, `INSERT INTO products
 				(slug, name, description, kind, platform_id, region_id, image_url, msrp_cents, popularity_score)
 			VALUES (?, ?, ?, ?, (SELECT id FROM platforms WHERE code = ?), (SELECT id FROM regions WHERE code = ?), ?, ?, ?)
-			ON CONFLICT (slug) DO UPDATE SET
-				name = EXCLUDED.name,
-				description = EXCLUDED.description,
-				kind = EXCLUDED.kind,
-				platform_id = EXCLUDED.platform_id,
-				region_id = EXCLUDED.region_id,
-				image_url = EXCLUDED.image_url,
-				msrp_cents = EXCLUDED.msrp_cents,
-				popularity_score = EXCLUDED.popularity_score`,
+			ON CONFLICT (slug) DO UPDATE SET image_url = EXCLUDED.image_url
+			WHERE products.image_url IS NULL OR btrim(products.image_url) = ''
+			   OR products.image_url LIKE 'https://placehold.co/%'`,
 			p.Slug, p.Name, p.Description, p.Kind, platformCode, p.Region,
-			placeholderURL(p.Name, 600, 338), p.MSRPCents, p.Popularity,
+			p.ImageURL, p.MSRPCents, p.Popularity,
 		); err != nil {
 			return fmt.Errorf("seed product %s: %w", p.Slug, err)
 		}
@@ -93,10 +87,7 @@ func seedOffersAndKeys(tx *gorm.DB, cipher *platform.KeyCipher) error {
 
 			if err := exec(tx, `INSERT INTO offers (product_id, seller_id, price_cents, currency, is_active)
 				VALUES ((SELECT id FROM products WHERE slug = ?), (SELECT id FROM sellers WHERE name = ?), ?, ?, true)
-				ON CONFLICT (product_id, seller_id) DO UPDATE SET
-					price_cents = EXCLUDED.price_cents,
-					currency = EXCLUDED.currency,
-					is_active = EXCLUDED.is_active`,
+				ON CONFLICT (product_id, seller_id) DO NOTHING`,
 				p.Slug, seller.Name, price, currency,
 			); err != nil {
 				return fmt.Errorf("seed offer %s/%s: %w", p.Slug, seller.Name, err)
@@ -141,34 +132,45 @@ func seedHomepage(tx *gorm.DB) error {
 			config = fmt.Sprintf(`{"rule":%q,"limit":%d}`, b.Rule, b.Limit)
 		}
 
-		var blockID string
-		if err := tx.Raw(`INSERT INTO homepage_blocks (key, type, title, position, is_enabled, config)
-			VALUES (?, ?, ?, ?, true, CAST(? AS jsonb))
-			ON CONFLICT (key) DO UPDATE SET
-				type = EXCLUDED.type,
-				title = EXCLUDED.title,
-				position = EXCLUDED.position,
-				is_enabled = EXCLUDED.is_enabled,
-				config = EXCLUDED.config
-			RETURNING id::text`, b.Key, b.Type, b.Title, b.Position, config).Row().Scan(&blockID); err != nil {
+		// Create missing blocks, but keep the existing enabled state, title, order and configuration.
+		if err := exec(tx, `INSERT INTO homepage_blocks (key, type, title, position, is_enabled, config)
+            VALUES (?, ?, ?, ?, true, CAST(? AS jsonb))
+            ON CONFLICT (key) DO NOTHING`, b.Key, b.Type, b.Title, b.Position, config); err != nil {
 			return fmt.Errorf("seed block %s: %w", b.Key, err)
 		}
-
-		if err := exec(tx, `DELETE FROM homepage_block_items WHERE block_id = ?`, blockID); err != nil {
-			return fmt.Errorf("clear block items %s: %w", b.Key, err)
+		var blockID, blockType string
+		if err := tx.Raw(`SELECT id::text, type FROM homepage_blocks WHERE key = ?`, b.Key).Row().Scan(&blockID, &blockType); err != nil {
+			return fmt.Errorf("resolve block %s: %w", b.Key, err)
+		}
+		if blockType != b.Type {
+			continue // Do not mix banner and product items in a customized block.
 		}
 		for i, banner := range b.Banners {
+			// Match by link, not position: an editor may have reordered the banners.
+			if err := exec(tx, `UPDATE homepage_block_items
+                SET banner_image_url = ?
+                WHERE block_id = ? AND banner_link = ?
+                  AND product_id IS NULL
+                  AND (banner_image_url IS NULL OR btrim(banner_image_url) = ''
+                    OR banner_image_url LIKE 'https://placehold.co/%')`,
+				banner.ImageURL, blockID, banner.Link); err != nil {
+				return fmt.Errorf("repair banner %s: %w", banner.Link, err)
+			}
+			// Add missing defaults only when the original slot is free. Never replace a custom item.
 			if err := exec(tx, `INSERT INTO homepage_block_items
-					(block_id, position, banner_title, banner_image_url, banner_link)
-				VALUES (?, ?, ?, ?, ?)`,
-				blockID, i+1, banner.Title, placeholderURL(banner.Title, 1200, 400), banner.Link,
-			); err != nil {
-				return fmt.Errorf("seed banner %s: %w", b.Key, err)
+                    (block_id, position, banner_title, banner_image_url, banner_link)
+                SELECT ?::uuid, ?::integer, ?::text, ?::text, ?::text
+                WHERE NOT EXISTS (SELECT 1 FROM homepage_block_items WHERE block_id = ? AND banner_link = ?)
+                ON CONFLICT (block_id, position) DO NOTHING`,
+				blockID, i+1, banner.Title, banner.ImageURL, banner.Link, blockID, banner.Link); err != nil {
+				return fmt.Errorf("seed banner %s: %w", banner.Link, err)
 			}
 		}
 		for i, slug := range b.Curated {
 			if err := exec(tx, `INSERT INTO homepage_block_items (block_id, position, product_id)
-				VALUES (?, ?, (SELECT id FROM products WHERE slug = ?))`, blockID, i+1, slug); err != nil {
+                SELECT ?::uuid, ?::integer, p.id FROM products p WHERE p.slug = ?
+                AND NOT EXISTS (SELECT 1 FROM homepage_block_items WHERE block_id = ? AND product_id = p.id)
+                ON CONFLICT (block_id, position) DO NOTHING`, blockID, i+1, slug, blockID); err != nil {
 				return fmt.Errorf("seed curated item %s: %w", b.Key, err)
 			}
 		}
@@ -196,10 +198,6 @@ func offerPrice(msrp, factor int64) int64 {
 
 func keyPlainPrefix(slug, sellerPrefix string) string {
 	return fmt.Sprintf("FAKE-%s-%s", strings.ToUpper(slug), sellerPrefix)
-}
-
-func placeholderURL(text string, w, h int) string {
-	return fmt.Sprintf("https://placehold.co/%dx%d?text=%s", w, h, url.QueryEscape(text))
 }
 
 func exec(tx *gorm.DB, sql string, args ...any) error {
