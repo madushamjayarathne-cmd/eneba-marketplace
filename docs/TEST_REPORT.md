@@ -16,9 +16,11 @@ Date: 2026-11-30. Scope: backend unit and integration tests, frontend unit and c
 | --- | --- |
 | `gofmt -l .` | No files listed. |
 | `go vet ./...` | No findings. |
-| `set -a; . ../.env; set +a; go test -p 1 ./... -count=1 -v -cover` | 257 PASS, 0 FAIL, 0 SKIP. |
+| `set -a; . ../.env; set +a; go test -p 1 ./... -count=1 -v -cover` | 255 PASS, 0 FAIL, 0 SKIP (executed in this pass). |
 
 The `.env` file must be loaded so `TEST_DATABASE_URL` points at `eneba_test`. Without it, the database tests skip silently and the httpapi and store packages report 0% coverage.
+
+Why the count is 255, not the earlier 257: the `-v` output counts every `--- PASS` line, including nested subtests. This pass found 78 top-level `Test` functions passing and 255 PASS lines in total. The earlier 257 figure is historical. It was recorded in an earlier pass and cannot be reproduced from the current code. Running the earlier commit `6f90d52` against `eneba_test` in a temporary worktree gave 170 PASS and 36 FAIL. The cause of those 36 failures was not investigated, so the 257 figure is unverified and should not be cited.
 
 Per-package statement coverage (`go test -cover`):
 
@@ -31,7 +33,9 @@ Per-package statement coverage (`go test -cover`):
 | `internal/service` | 93.2% |
 | `internal/store` | 44.6% |
 
-Race detector: `go test -race -p 1 ./internal/store/... ./internal/httpapi/... ./internal/platform/... -count=1` with `.env` loaded: 113 PASS, no data race reported.
+Race detector (executed in the final verification pass, 2026-12-02): `go test -race -p 1 ./... -count=1 -v` with `.env` loaded and `TEST_DATABASE_URL` on `eneba_test`: 255 PASS, 0 FAIL, 0 SKIP, 0 `DATA RACE` warnings. All seven packages report `ok`.
+
+The earlier race run (113 PASS) covered only three packages (`store`, `httpapi`, `platform`) and is superseded by this run.
 
 ### Frontend (run from `frontend/`)
 
@@ -42,6 +46,8 @@ Race detector: `go test -race -p 1 ./internal/store/... ./internal/httpapi/... .
 | `npm run test:coverage` (Vitest + V8) | 10 files, 44 tests, all passed. |
 | `npm run build` | Passed. |
 | `npx playwright test` (Chromium, `eneba_test`) | 1 test passed. |
+
+Re-run on 2026-12-02 in the final verification pass: lint exit 0, typecheck exit 0, 10 files and 44 tests passed, build exit 0, Playwright 1 passed (4.9 s), all against `eneba_test`.
 
 Frontend V8 coverage (`src/**/*.{ts,tsx}`, excluding tests and `main.tsx`), from the final run:
 
