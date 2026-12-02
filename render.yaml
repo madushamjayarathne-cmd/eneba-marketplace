@@ -1,4 +1,4 @@
-# Render Blueprint. Deployment is pending: this file has not been applied to a Render account.
+# Render Blueprint for the API, web frontend and PostgreSQL database.
 # Free Postgres databases expire after 30 days. Secrets marked sync: false must be entered in the Render dashboard.
 services:
   - type: web
@@ -19,6 +19,8 @@ services:
         generateValue: true
       - key: KEY_ENCRYPTION_KEY
         sync: false
+      - key: GIN_MODE
+        value: release
 
   - type: web
     name: eneba-web
@@ -32,8 +34,6 @@ services:
         sync: false
       - key: BACKEND_HOST
         sync: false
-      - key: GIN_MODE
-        value: release
 
 databases:
   - name: eneba-db
