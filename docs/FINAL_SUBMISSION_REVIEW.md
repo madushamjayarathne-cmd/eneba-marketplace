@@ -80,7 +80,7 @@ Notes:
 - **Secrets in tracked files:** pattern scan for `JWT_SECRET`, `KEY_ENCRYPTION_KEY`, `POSTGRES_PASSWORD` assignments with values, and token-shaped strings (`gh*_`, `sk-`, private key headers) across tracked files, excluding `docs/ai-logs`, returned **no matches**. `.env` is git-ignored (`.gitignore` line 1).
 - **Secrets in AI logs:** the exporter applies regex redaction. Its own source, which is exported in the log, matches the patterns it redacts. Manual review is still required (D31).
 - **Not verified:** whether the production `JWT_SECRET` and `KEY_ENCRYPTION_KEY` are strong and unique. They are set in the Render dashboard and were not inspected.
-- **Limitation:** the `POSTGRES_PASSWORD` in `.env.example` is a weak local development value, not a real credential.
+- **Resolved:** `.env.example` had contained the real local development `POSTGRES_PASSWORD` (commit `fc3d3c1`) in the three places that use it. It now holds `CHANGE_ME` placeholders. The local password was rotated in the existing container, and the old value was rejected afterwards. The old value remains in Git history (commits `fc3d3c1`, `7e81a3c`, and the phase-1 log commits `dc4634e`, `bb7d4bc`). History was not rewritten. See D73.
 
 ## 7. Deployment verification
 
